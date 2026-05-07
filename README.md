@@ -393,3 +393,61 @@ git pull origin production
 ```
 
 If this works, GitHub Actions should also be able to deploy successfully.
+
+## Improvement
+
+Sometimes the VPS may fail to pull the codes from the repository due to poor network.
+
+You can update the intructions in the job to try for 3 times with 10 mintues interval
+
+```yaml
+name: Deploy to Production
+
+on:
+  push:
+    branches:
+      - production
+
+jobs:
+  deploy:
+    name: SSH Deploy to VPS
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          script_stop: true
+          script: |
+            set -e
+
+            MAX_RETRIES=3
+            RETRY_DELAY=600
+            ATTEMPT=0
+
+            deploy() {
+              cd /root/project1
+              git pull origin production
+              source venv/bin/activate
+              pip install -r requirements.txt --quiet
+              python3 manage.py makemigrations
+              python3 manage.py migrate
+              sudo systemctl restart projec1.socket project1.service nginx
+              supervisorctl restart celery-worker celery-beat
+              echo "Deployment complete!"
+            }
+
+            until deploy; do
+              ATTEMPT=$((ATTEMPT + 1))
+              if [ "$ATTEMPT" -ge "$MAX_RETRIES" ]; then
+                echo "All $MAX_RETRIES attempts failed. Deployment aborted."
+                exit 1
+              fi
+              echo "Attempt $ATTEMPT failed. Retrying in 10 minutes..."
+              sleep $RETRY_DELAY
+            done
+```
